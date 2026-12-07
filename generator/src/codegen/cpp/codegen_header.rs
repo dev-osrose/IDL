@@ -265,12 +265,12 @@ namespace Packet {{
                             cg!(self, "PACK(struct {{");
                             self.indent();
                             for e in seq.elements() {
-                                self.element(e)?;
+                                self.union_member(e)?;
                             }
                             self.dedent();
                             cg!(self, "}});");
                         } else {
-                            self.element(elem)?;
+                            self.union_member(elem)?;
                         }
                     }
                     self.dedent();
@@ -297,7 +297,19 @@ namespace Packet {{
         Ok(())
     }
 
+    /// A member, value-initialized (`{}`) unless the XML gives it a
+    /// default: a type made without `{}` is zeroed all the same.
     fn element(&mut self, elem: &Element) -> Result<()> {
+        self.member(elem, "{}")
+    }
+
+    /// A member of a choice's union: only the XML's own default, as a union
+    /// takes one initializer at most.
+    fn union_member(&mut self, elem: &Element) -> Result<()> {
+        self.member(elem, "")
+    }
+
+    fn member(&mut self, elem: &Element, otherwise: &str) -> Result<()> {
         self.doc(elem.doc())?;
 
         if let Some(bitset) = elem.bitset() {
@@ -320,7 +332,7 @@ namespace Packet {{
         };
         let default = match elem.init() {
             self::ElementInitValue::Default(d) => " = ".to_string() + d,
-            _ => "".to_string()
+            _ => otherwise.to_string()
         };
         cg!(self, "{} {}{}{};", type_, elem.name(), bits, default);
         Ok(())
