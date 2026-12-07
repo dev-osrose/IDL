@@ -85,14 +85,14 @@ fn every_branch_member_is_a_member_once() {
             "SrvClanCommand& set_members(const std::vector<ClanMember>);",
             "static SrvClanCommand create(const ClanResult& result);",
             "private:",
-            "ClanResult result;",
-            "uint32_t id;",
-            "std::string name;",
-            "std::vector<ClanMember> members;",
+            "ClanResult result{};",
+            "uint32_t id{};",
+            "std::string name{};",
+            "std::vector<ClanMember> members{};",
         ],
     );
     // Once in ClanMember, once in the packet though two branches have it.
-    assert_eq!(header.matches("std::string name;").count(), 2, "{}", header);
+    assert_eq!(header.matches("std::string name{};").count(), 2, "{}", header);
     assert!(!header.contains("SrvClanCommandBody"), "{}", header);
 }
 
@@ -188,7 +188,7 @@ fn a_type_can_hold_a_selector_choice() {
         </complexType>
         <element name = "shape" type = "Shape" />
     </packet>"#);
-    contains_in_order(&header, &["struct Shape : public ISerialize {", "Shape& set_w(const uint16_t);", "uint16_t w;", "uint8_t after;"]);
+    contains_in_order(&header, &["struct Shape : public ISerialize {", "Shape& set_w(const uint16_t);", "uint16_t w{};", "uint8_t after{};"]);
     contains_in_order(
         &source,
         &[
@@ -260,4 +260,13 @@ fn an_enumeration_selector_in_a_type_is_read_and_written_as_its_integer() {
             "if (!reader.get_uint16_t(raw)) {",
         ],
     );
+}
+
+/// Members without a default are value-initialized, so a type made
+/// without `{}` is zeroed; a choice's union keeps one initializer only.
+#[test]
+fn members_without_a_default_are_value_initialized() {
+    let (header, _) = generate(CLAN);
+    assert!(header.contains("uint16_t level{};"), "{}", header);
+    assert!(!header.contains("uint16_t level;"), "{}", header);
 }
