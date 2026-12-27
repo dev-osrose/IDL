@@ -186,6 +186,7 @@ fn visit(node: NodeId, graph: &mut Graph, depth: u32) {
 pub fn run(mut packet: Packet) -> Result<Packet, ::failure::Error> {
     use self::NodeType::*;
 
+    packet.resolve_simple_type_names();
     let mut graph = Graph::new();
 
     let mut enums = ::std::collections::HashSet::<String>::new();

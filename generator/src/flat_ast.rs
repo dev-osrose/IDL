@@ -103,7 +103,7 @@ impl Selected {
         &self.selector
     }
 
-    /// The type of the selector element, as the XML writes it. Known once
+    /// The resolved type of the selector element. Known once
     /// the graph passes have checked the choice.
     pub fn selector_type(&self) -> &String {
         &self.selector_type
@@ -320,6 +320,59 @@ impl Packet {
 
     pub fn add_content(&mut self, content: PacketContent) {
         self.contents.push(content);
+    }
+
+    /// Resolve packet-local simple types only after all includes and forward
+    /// declarations are available. Graph edges and both backends then see the
+    /// same spelling as the declaration, without changing external types.
+    pub fn resolve_simple_type_names(&mut self) {
+        use std::collections::HashMap;
+
+        let names: HashMap<_, _> = self.contents.iter().filter_map(|content| match content {
+            PacketContent::Simple(s) if s.xml_name != s.name => {
+                Some((s.xml_name.clone(), s.name.clone()))
+            },
+            _ => None,
+        }).collect();
+        if names.is_empty() {
+            return;
+        }
+
+        let resolve = |e: &mut Element| {
+            if let Some(name) = names.get(&e.type_) {
+                if let ElementInitValue::Default(value) = &mut e.init {
+                    if let Some((ty, member)) = value.split_once("::") {
+                        if ty == e.type_ {
+                            *value = format!("{}::{}", name, member);
+                        }
+                    }
+                }
+                e.type_.clone_from(name);
+            }
+        };
+        for content in &mut self.contents {
+            match content {
+                PacketContent::Element(e) => resolve(e),
+                PacketContent::Complex(c) => match &mut c.content {
+                    ComplexTypeContent::Seq(seq) => seq.elements.iter_mut().for_each(resolve),
+                    ComplexTypeContent::Choice(choice) => choice.elements.iter_mut().for_each(resolve),
+                    ComplexTypeContent::Selected(selected) => {
+                        for case in &mut selected.cases {
+                            case.elements.iter_mut().for_each(resolve);
+                        }
+                    },
+                    ComplexTypeContent::Empty => {}
+                },
+                PacketContent::Simple(s) => {
+                    for SimpleTypeContent::Restriction(r) in &mut s.contents {
+                        if let Some(name) = names.get(&r.base) {
+                            r.base.clone_from(name);
+                        }
+                    }
+                },
+                PacketContent::Include(..) => {}
+            }
+        }
     }
 
     pub fn class_name(&self) -> &String {
