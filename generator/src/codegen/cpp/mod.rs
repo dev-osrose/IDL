@@ -110,16 +110,61 @@ mod tests {
         Ok(writer.into().into())
     }
 
-    fn call_source(xml: &str) -> String {
+    fn parse_packet(xml: &str) -> Packet {
         let packet = match ::schema::Reader::load_document(std::io::Cursor::new(xml.as_bytes().to_vec())).unwrap() {
             ::schema::ast::Document::Packet(packet) => packet,
             other => panic!("{:?}", other),
         };
         let packet = ::flatten::flatten(std::path::Path::new("."), &packet).unwrap();
-        let packet = ::graph_passes::run(packet).unwrap();
+        ::graph_passes::run(packet).unwrap()
+    }
+
+    fn call_source(xml: &str) -> String {
+        let packet = parse_packet(xml);
         let mut writer = Writer::new(StringWriter::new());
         codegen_source::CodeSourceGenerator::new(&mut writer).generate(&packet).unwrap();
         writer.into().into()
+    }
+
+    #[test]
+    fn packet_enum_references_use_the_generated_name() {
+        let xml = r#"<packet ePacketType = "PAKCS_TEST">
+            <simpleType name = "AAAA">
+                <restriction base = "uint8_t">
+                    <enumeration value = "ONE" id = "1" />
+                </restriction>
+            </simpleType>
+            <element name = "mode" type = "AAAA" />
+        </packet>"#;
+        let header = call_header(&parse_packet(xml)).unwrap();
+        assert!(header.contains("enum Aaaa : uint8_t"), "{}", header);
+        assert!(header.contains("Aaaa mode{};"), "{}", header);
+        let source = call_source(xml);
+        assert!(source.contains("CliTest::Aaaa CliTest::get_mode()"), "{}", source);
+        assert!(source.contains("mode = static_cast<Aaaa>(mode_temp);"), "{}", source);
+        assert!(source.contains("writer.set_uint8_t(mode)"), "{}", source);
+    }
+
+    #[test]
+    fn a_sequence_can_refer_to_a_later_simple_type_by_its_xml_name() {
+        let xml = r#"<packet ePacketType = "PAKCS_TEST">
+            <complexType name = "Entry">
+                <sequence>
+                    <element name = "rank" type = "rank_id" default = "rank_id::FIRST" />
+                </sequence>
+            </complexType>
+            <simpleType name = "rank_id">
+                <restriction base = "uint16_t">
+                    <enumeration value = "FIRST" id = "1" />
+                </restriction>
+            </simpleType>
+            <element name = "entry" type = "Entry" />
+        </packet>"#;
+        let header = call_header(&parse_packet(xml)).unwrap();
+        assert!(header.contains("RankId rank = RankId::FIRST;"), "{}", header);
+        let source = call_source(xml);
+        assert!(source.contains("writer.set_uint16_t(rank)"), "{}", source);
+        assert!(source.contains("rank = static_cast<RankId>(rank_temp);"), "{}", source);
     }
 
     #[test]
